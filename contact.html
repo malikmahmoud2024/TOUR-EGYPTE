@@ -845,8 +845,18 @@
     const EMAILJS_TEMPLATE_ID = 'template_gezcwlb';  // ← Replace with your Template ID from EmailJS Email Templates
     // ──────────────────────────────────────────────────────
 
-    // Initialize EmailJS with your public key
-    emailjs.init(EMAILJS_PUBLIC_KEY);
+    // Initialize EmailJS. If the script was blocked (ad-blocker, network filter) the form must say so
+    // instead of failing silently.
+    let emailjsReady = false;
+    try {
+      if (typeof emailjs !== 'undefined') { emailjs.init(EMAILJS_PUBLIC_KEY); emailjsReady = true; }
+    } catch (err) { console.error('EmailJS init error:', err); }
+
+    // Small GA4 helper (counts leads and errors)
+    const PAGE_LANG = (document.documentElement.lang || 'fr').slice(0, 2).toLowerCase();
+    function track(name, params) {
+      try { if (typeof gtag === 'function') gtag('event', name, params || {}); } catch (e) { /* tracking must never break the form */ }
+    }
 
     const contactForm = document.getElementById('contact-form');
     const formErrorEl = document.getElementById('form-error');
@@ -890,6 +900,14 @@
         return;
       }
 
+      // EmailJS script blocked or not loaded: show the error (with the WhatsApp suggestion) instead of doing nothing
+      if (!emailjsReady) {
+        track('form_error', { reason: 'emailjs_unavailable', page_path: location.pathname });
+        const tt = getContactT();
+        showFormError(tt?.error_send || 'An error occurred. Please try again or contact us on WhatsApp.');
+        return;
+      }
+
       // Disable submit button while sending
       const submitBtn = contactForm.querySelector('button[type="submit"]');
       const originalText = submitBtn.textContent;
@@ -912,6 +930,7 @@
         .then(function() {
           // Show success feedback + let the visitor choose to also reach out on WhatsApp
           submitBtn.textContent = '✓ Sent!';
+          track('generate_lead', { method: 'contact_form', tour: packageEl.value || 'none', page_lang: PAGE_LANG });
           submitBtn.style.background = '#25D366';
           formSuccessActionsEl.style.display = 'flex';
           setTimeout(function() {
@@ -923,6 +942,7 @@
         })
         .catch(function(error) {
           console.error('EmailJS error:', error);
+          track('form_error', { reason: 'send_failed', status: (error && error.status) || 0 });
           submitBtn.disabled = false;
           submitBtn.textContent = originalText;
           const t = getContactT();
@@ -933,7 +953,7 @@
 
   <script src="js/translations.js?v=4" defer></script>
   <script src="js/i18n-extend.js?v=2" defer></script>
-  <script src="js/main.js?v=4" defer></script>
+  <script src="js/main.js?v=5" defer></script>
   <script src="js/lang-switcher.js" defer></script>
 </body>
 </html>
